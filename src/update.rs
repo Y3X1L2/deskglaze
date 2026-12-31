@@ -26,7 +26,7 @@ use windows::Win32::Foundation::*;
 use windows::Win32::System::Threading::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-const REPO: &str = "perfree/deskglaze";
+pub(crate) const REPO: &str = "Y3X1L2/deskglaze";
 const MAX_ZIP: usize = 16 << 20;
 const MAX_EXE: usize = 32 << 20;
 const EXE: &str = "deskglaze.exe";
@@ -128,12 +128,8 @@ fn urls(tag: &str, src: usize, own: &str) -> Vec<String> {
     v
 }
 
-/// 有签名清单时的下载地址：自动时国内镜像在前，主人选了别的就放最后
-fn links(tag: &str, src: usize, own: &str) -> Vec<String> {
-    let mut v = urls(tag, src, own);
-    v.insert(if src == 0 { 0 } else { v.len() }, dist::mirror(Role::App, tag, &asset(tag)));
-    v
-}
+/// 定制版只取 Fork 的发布包，按用户的加速选项排序，仍须通过签名清单校验。
+fn links(tag: &str, src: usize, own: &str) -> Vec<String> { urls(tag, src, own) }
 
 /// 问最新版本：直连接口，不行再问 github.com 网页，最后经加速站。返回 (发布, 是否来自加速站)
 fn latest(src: usize, own: &str) -> Result<(Rel, bool), String> {
@@ -152,10 +148,10 @@ fn latest(src: usize, own: &str) -> Result<(Rel, bool), String> {
 
 // ---------- 状态 ----------
 
-fn tmp_dir() -> PathBuf { crate::config::dir().join("update") }
+fn tmp_dir() -> PathBuf { crate::config::dir().join("update-fork") }
 fn zip_file() -> PathBuf { tmp_dir().join("update.zip") }
 /// 几个小标记：last 上次查到结果的时间（只用来显示），seen 最近提醒过的版本和日期，failed 上次更新退回了
-fn state() -> PathBuf { crate::config::dir().join("update.ini") }
+fn state() -> PathBuf { crate::config::dir().join("update-fork.ini") }
 fn recall(k: &str) -> Option<String> { std::fs::read_to_string(state()).ok()?.lines().find_map(|l| l.strip_prefix(k)?.strip_prefix('=').map(String::from)) }
 fn keep(k: &str, v: &str) {
     static LOCK: Mutex<()> = Mutex::new(());
@@ -823,7 +819,6 @@ impl Up {
         if !self.err.is_empty() { s.push(self.err.clone()); }
         // 打不开 GitHub 时，国内也能手动下载
         let mut v: Vec<_> = v;
-        if dist::on(Role::App) && !self.err.is_empty() { v.push(b(t!("update.page.cn"), false, Act::Launch(dist::page(Role::App), String::new()))); }
         (s, v, self.rel.as_ref().filter(|r| !r.news.is_empty()).map(|r| (r.tag.as_str(), &r.news[..])))
     }
 }
@@ -1010,9 +1005,10 @@ pub mod tests {
         assert!(doc(&|v| v["revoked"] = serde_json::json!(["0.2.3"])).rel().is_none());
         assert!(doc(&|v| v["revoked"] = serde_json::json!(["0.2.2"])).bad((0, 2, 2)));
         for f in [(&|v: &mut serde_json::Value| { let a = v["assets"]["x64"].clone(); v["assets"]["x64"] = v["assets"]["arm64"].clone(); v["assets"]["arm64"] = a; }) as &dyn Fn(&mut serde_json::Value), &|v| v["tag"] = "v0.2.4".into(), &|v| v["version"] = "0.2".into(), &|v| v["assets"]["x64"]["size"] = 0.into(), &|v| v["assets"]["x64"]["sha256"] = "AB".into(), &|v| v["revoked"] = serde_json::json!(["x"])] { assert!(!doc(f).check()); }
-        // 选了 GitHub 时镜像只作后备
-        let (a, b) = (links("v0.2.3", 0, ""), links("v0.2.3", 1, ""));
-        assert!(a[0].starts_with("https://cnb.cool/") && b[0].starts_with("https://github.com/") && b.last().unwrap().starts_with("https://cnb.cool/"));
+        for src in 0..6 {
+            let urls = links("v0.2.3", src, "");
+            assert!(!urls.is_empty() && urls.iter().all(|u| u.contains("github.com/Y3X1L2/deskglaze/releases/download/v0.2.3/")));
+        }
     }
     #[test]
     fn digest() {
@@ -1030,7 +1026,7 @@ pub mod tests {
     #[test]
     fn mirrors() {
         let g = link("v0.2.0");
-        assert_eq!(g, format!("https://github.com/perfree/deskglaze/releases/download/v0.2.0/DeskGlaze-v0.2.0-{}.zip", ARCH.0));
+        assert_eq!(g, format!("https://github.com/Y3X1L2/deskglaze/releases/download/v0.2.0/DeskGlaze-v0.2.0-{}.zip", ARCH.0));
         for i in 0..store::SOURCES.len() { let v = urls("v0.2.0", i, ""); assert!(v.contains(&g) && v.iter().all(|u| u.starts_with("https://") && u.ends_with(&g)), "{i}"); }
         // 默认先直连，选了加速源就先用它，选 GitHub 则只直连
         assert_eq!((urls("v0.2.0", 0, "")[0].clone(), urls("v0.2.0", 0, "").len(), urls("v0.2.0", 1, "").len()), (g.clone(), 3, 1));

@@ -16,7 +16,7 @@ struct Rule { name: &'static str, schema: u32, max: usize, days: u64, repo: &'st
 impl Role {
     fn rule(self) -> Rule {
         match self {
-            Role::App => Rule { name: "app", schema: 1, max: 256 << 10, days: 90, repo: "perfree/deskglaze", file: "app-v1.json", dir: "update-meta" },
+            Role::App => Rule { name: "app", schema: 1, max: 256 << 10, days: 90, repo: crate::update::REPO, file: "app-v1.json", dir: "update-meta-fork" },
             Role::Store => Rule { name: "store", schema: 2, max: 8 << 20, days: 14, repo: "perfree/deskglaze-plugins", file: "index-v2.json", dir: "store-meta" },
         }
     }
@@ -61,8 +61,8 @@ fn conf() -> &'static Conf {
 }
 fn cnb(r: Role) -> &'static str { match r { Role::App => &conf().app_cnb, Role::Store => &conf().store_cnb } }
 fn keys(r: Role) -> &'static Keys { match r { Role::App => &conf().app, Role::Store => &conf().store } }
-/// 配好了才走签名清单，否则一切照旧
-pub fn on(r: Role) -> bool { !cnb(r).is_empty() && !keys(r).is_empty() }
+/// 定制版主程序必须走签名清单，即使公钥配置损坏也不能降级。
+pub fn on(r: Role) -> bool { r == Role::App || (!cnb(r).is_empty() && !keys(r).is_empty()) }
 /// CNB 上的发布页，给人看的
 pub fn page(r: Role) -> String { format!("https://cnb.cool/{}/-/releases", cnb(r)) }
 /// CNB 上某个发布附件的地址
@@ -176,15 +176,15 @@ fn places(r: Role, src: usize, own: &str) -> Vec<(&'static str, String)> {
     let u = r.rule();
     let (repo, f) = (u.repo, u.file);
     let raw = format!("https://raw.githubusercontent.com/{repo}/dist-v1/{f}");
-    let c = ("cnb", mirror(r, "channel-v1", f));
+    let c = (r == Role::Store).then(|| ("cnb", mirror(r, "channel-v1", f)));
     let g = [("raw", raw.clone()), ("api", format!("https://api.github.com/repos/{repo}/contents/{f}?ref=dist-v1"))];
     let j = ("jsdelivr", format!("https://cdn.jsdelivr.net/gh/{repo}@dist-v1/{f}"));
     let m = crate::store::mirrors(src, own).into_iter().map(|m| ("proxy", format!("{m}{raw}")));
     match src {
-        1 => g.into_iter().chain([c, j]).collect(),
-        2 => std::iter::once(j).chain(g).chain([c]).collect(),
-        3..=5 => m.chain(g).chain([c, j]).collect(),
-        _ => std::iter::once(c).chain(g).chain([j]).chain(m).collect(),
+        1 => g.into_iter().chain(c).chain([j]).collect(),
+        2 => std::iter::once(j).chain(g).chain(c).collect(),
+        3..=5 => m.chain(g).chain(c).chain([j]).collect(),
+        _ => c.into_iter().chain(g).chain([j]).chain(m).collect(),
     }
 }
 pub type Get = Arc<dyn Fn(&str, usize) -> Option<Vec<u8>> + Send + Sync>;
@@ -457,7 +457,13 @@ pub mod tests {
     }
     #[test]
     fn order_of_places() {
-        let first = |src: usize| places(Role::App, src, "https://x.example.org").iter().map(|p| p.0).collect::<Vec<_>>();
+        assert!(on(Role::App) && !keys(Role::App).is_empty() && on(Role::Store));
+        for src in 0..6 {
+            let app = places(Role::App, src, "https://x.example.org");
+            assert!(app.len() >= 2);
+            assert!(app.iter().all(|(id, url)| *id != "cnb" && url.contains("Y3X1L2/deskglaze") && url.contains("app-v1.json")));
+        }
+        let first = |src: usize| places(Role::Store, src, "https://x.example.org").iter().map(|p| p.0).collect::<Vec<_>>();
         assert_eq!((first(0)[0], first(1)[0], first(2)[0], first(3)[0], first(5)[0]), ("cnb", "raw", "jsdelivr", "proxy", "proxy"));
         // 哪种选法都有镜像和官方两条路；选了 GitHub 不经第三方加速站
         for i in 0..6 { let v = first(i); assert!(v.contains(&"cnb") && v.contains(&"raw"), "{i}"); }
