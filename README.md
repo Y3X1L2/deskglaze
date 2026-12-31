@@ -1,3 +1,7 @@
+> **Y3X1L2 定制版** · [下载定制版](https://github.com/Y3X1L2/deskglaze/releases/latest) · [自动编译](https://github.com/Y3X1L2/deskglaze/actions/workflows/custom.yml) · [维护说明](tools/fork/README.md)
+>
+> 在官方稳定版上增加卡片透明度、控件透明度和顶栏渐变强度。主程序只使用本 Fork 的签名更新，插件商店沿用官方来源。下方为上游项目介绍，其中的官方下载会覆盖定制版。
+
 <div align="center">
 
 <p><img src="assets/banner-v2.webp" width="100%" alt="DeskGlaze 琉璃桌面，森林海岸壁纸上的透明顶栏和浅色玻璃 Dock"></p>
