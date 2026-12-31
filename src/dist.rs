@@ -63,8 +63,6 @@ fn cnb(r: Role) -> &'static str { match r { Role::App => &conf().app_cnb, Role::
 fn keys(r: Role) -> &'static Keys { match r { Role::App => &conf().app, Role::Store => &conf().store } }
 /// 定制版主程序必须走签名清单，即使公钥配置损坏也不能降级。
 pub fn on(r: Role) -> bool { r == Role::App || (!cnb(r).is_empty() && !keys(r).is_empty()) }
-/// CNB 上的发布页，给人看的
-pub fn page(r: Role) -> String { format!("https://cnb.cool/{}/-/releases", cnb(r)) }
 /// CNB 上某个发布附件的地址
 pub fn mirror(r: Role, tag: &str, name: &str) -> String { format!("https://cnb.cool/{}/-/releases/download/{tag}/{name}", cnb(r)) }
 

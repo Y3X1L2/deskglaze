@@ -1,0 +1,143 @@
+name: DeskGlaze Custom
+on:
+  push:
+    branches: [custom]
+  schedule:
+    - cron: '23 1 * * *'
+  workflow_dispatch:
+    inputs:
+      sync:
+        description: Check for a newer stable upstream release
+        type: boolean
+        default: true
+permissions:
+  contents: read
+concurrency:
+  group: deskglaze-custom
+  cancel-in-progress: false
+jobs:
+  prepare:
+    if: github.repository == 'Y3X1L2/deskglaze' && github.ref == 'refs/heads/custom'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      sha: ${{ steps.plan.outputs.sha }}
+      version: ${{ steps.plan.outputs.version }}
+      release: ${{ steps.plan.outputs.release }}
+      skip: ${{ steps.plan.outputs.skip }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+      - id: plan
+        run: bash tools/fork/prepare.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SYNC: ${{ inputs.sync }}
+  build:
+    needs: prepare
+    if: needs.prepare.outputs.skip != 'true'
+    env:
+      APP_TAG: v${{ needs.prepare.outputs.version }}
+    strategy:
+      matrix:
+        include:
+          - { os: windows-latest, arch: x64 }
+          - { os: windows-11-arm, arch: arm64 }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          persist-credentials: false
+      - name: 核对版本号
+        run: |
+          $v = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+          if ("v$v" -ne $env:APP_TAG) { throw "标签 $env:APP_TAG 与 Cargo.toml 的 $v 不一致" }
+      # arm64 的镜像不一定带 Rust
+      - name: 准备 Rust
+        run: |
+          if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
+            Invoke-WebRequest "https://static.rust-lang.org/rustup/dist/aarch64-pc-windows-msvc/rustup-init.exe" -OutFile "$env:RUNNER_TEMP/rustup-init.exe"
+            & "$env:RUNNER_TEMP/rustup-init.exe" -y --profile minimal
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            "$env:USERPROFILE\.cargo\bin" >> $env:GITHUB_PATH
+          }
+      - run: .github/test.ps1
+      - run: cargo build --release --locked
+      - name: 核对架构
+        run: |
+          $b = [IO.File]::ReadAllBytes("$PWD/target/release/deskglaze.exe")
+          $m = [BitConverter]::ToUInt16($b, [BitConverter]::ToInt32($b, 60) + 4)
+          if ($m -ne @{ x64 = 0x8664; arm64 = 0xAA64 }["${{ matrix.arch }}"]) { throw "exe 的架构不对：$m" }
+      - name: 打包
+        run: |
+          $d = "DeskGlaze"
+          New-Item -ItemType Directory $d | Out-Null
+          Copy-Item target/release/deskglaze.exe, LICENSE, dist/*.cmd $d
+          Compress-Archive $d "DeskGlaze-$env:APP_TAG-${{ matrix.arch }}.zip"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ${{ matrix.arch }}
+          path: DeskGlaze-*.zip
+          if-no-files-found: error
+  publish:
+    needs: [prepare, build]
+    if: needs.prepare.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    environment: fork-release
+    permissions:
+      contents: write
+    env:
+      SHA: ${{ needs.prepare.outputs.sha }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          ref: ${{ github.sha }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          path: zips
+          merge-multiple: true
+      - name: Promote tested commit and publish both architectures
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse origin/custom)" == "$GITHUB_SHA" ]]
+          if [[ "$SHA" != "$GITHUB_SHA" ]]; then
+            git merge-base --is-ancestor "$GITHUB_SHA" "$SHA"
+            git diff --exit-code "$GITHUB_SHA" "$SHA" -- .github tools/fork tools/release/lib release.conf
+            git push origin "$SHA:refs/heads/custom"
+          fi
+          gh release create "v$VERSION" --target "$SHA" --latest \
+            --title "DeskGlaze v$VERSION · Y3X1L2 定制版" \
+            --notes "基于 perfree/deskglaze v$VERSION，包含卡片、控件透明度和顶栏渐变强度滑块。主程序更新来自本 Fork。插件商店沿用官方来源。" \
+            "zips/DeskGlaze-v$VERSION-x64.zip" "zips/DeskGlaze-v$VERSION-arm64.zip"
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$VERSION" > release-assets.json
+      - name: Verify GitHub asset digests and sign the update manifest
+        run: bash tools/fork/feed.sh "$VERSION"
+        env:
+          APP_SIGNING_KEY: ${{ secrets.APP_SIGNING_KEY }}
+  renew:
+    if: github.event_name == 'schedule' && github.repository == 'Y3X1L2/deskglaze' && github.ref == 'refs/heads/custom'
+    runs-on: ubuntu-latest
+    environment: fork-release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+      - name: Renew existing signed metadata within 45 days of expiry
+        run: |
+          if git show-ref --verify --quiet refs/remotes/origin/dist-v1; then
+            bash tools/fork/feed.sh renew
+          fi
+        env:
+          APP_SIGNING_KEY: ${{ secrets.APP_SIGNING_KEY }}

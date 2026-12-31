@@ -817,8 +817,6 @@ impl Up {
         };
         if self.bad { s.push(t!("update.bad").into()); }
         if !self.err.is_empty() { s.push(self.err.clone()); }
-        // 打不开 GitHub 时，国内也能手动下载
-        let mut v: Vec<_> = v;
         (s, v, self.rel.as_ref().filter(|r| !r.news.is_empty()).map(|r| (r.tag.as_str(), &r.news[..])))
     }
 }
