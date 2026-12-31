@@ -662,8 +662,12 @@ impl App {
                 // 底色跟着文字走：深色壁纸上是深底白字，不会发灰
                 let t = g.wear(plate, g.tint(look.0, look.1));
                 g.fill(plate, 0.0, match b.ink { _ if g.pal > 0 && look.0 != crate::config::CLEAR => t, 1 if see => rgba(0x1E1E20, t.a), 2 if see => rgba(0xF6F6F8, t.a), _ => t });
-                if look.0 == crate::config::CLEAR { g.fade(plate, if g.lit() { rgba(0, 0.20) } else { rgba(0xFFFFFF, 0.22) }, c.low()); }
-                else { g.trim(plate, c.low(), t.a); }
+                if look.0 == crate::config::CLEAR {
+                    if c.bar_gradient > 0.0 {
+                        let shade = if g.lit() { rgba(0, 0.20 * c.bar_gradient) } else { rgba(0xFFFFFF, 0.22 * c.bar_gradient) };
+                        g.fade(plate, shade, c.low());
+                    }
+                } else { g.trim(plate, c.low(), t.a); }
             }
             if !c.float_islands && full > 0.0 { g.fill(plate, rad, rgba(tone, full)); }
             let fg = g.fg();

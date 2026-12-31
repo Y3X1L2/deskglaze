@@ -1930,13 +1930,13 @@ impl App {
                 }
                 (w, h, p.max)
             }
-            Kind::Control => self.control(g, p, hits),
+            Kind::Control => g.with_panel_layers(&self.cfg, || self.control(g, p, hits)),
             Kind::Clock => self.clock(g, p, hits),
             Kind::Monitor => self.monitor(g, p, hits),
             Kind::Wifi => self.wifi(g, p, hits),
             Kind::Bluetooth(panel) => self.bluetooth(g, p, hits, panel),
             Kind::LaunchSettings(d) => self.launch_settings(g, p, d, hits),
-            Kind::Panel(id) => self.panel(g, p, id, hits),
+            Kind::Panel(id) => g.with_panel_layers(&self.cfg, || self.panel(g, p, id, hits)),
             Kind::Fan(f) => self.fan(g, p, f, hits),
             Kind::Notes => self.notes(g, p, hits),
             Kind::Apps => self.apps(g, p, hits),
@@ -2992,7 +2992,7 @@ impl App {
             }
             Act::Slide(k) => {
                 let Some((x, lo, hi)) = self.cfg.num(k) else { return };
-                let step = if *k == "dock_dot_opacity" { 0.01 } else if *k == "switcher_delay" { 10.0 } else if hi - lo > 3.0 { 1.0 } else { 0.05 };
+                let step = if matches!(*k, "dock_dot_opacity" | "card_transparency" | "control_transparency" | "bar_gradient") { 0.01 } else if *k == "switcher_delay" { 10.0 } else if hi - lo > 3.0 { 1.0 } else { 0.05 };
                 let n = ((lo + v * (hi - lo)) / step).round() * step;
                 // 值没变就不重绘，拖动更省 CPU
                 if (*x - n).abs() < 0.001 { return; }

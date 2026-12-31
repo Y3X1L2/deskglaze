@@ -161,9 +161,11 @@ opts! {
         divider_width = 13.0, 4.0, 64.0; dock_visible = 100.0, 30.0, 100.0;
         hide_wait = 0.4, 0.0, 3.0; click_gap = 0.5, 0.0, 1.0; dock_w = 0.0, 0.0, 100.0; dock_h = 0.0, 0.0, 40.0; margin = 6.0, 0.0, 40.0;
         alpha = 0.55, 0.0, 1.0; blur = 1.0, 0.0, 1.0; bar_alpha = 0.55, 0.0, 1.0;
+        bar_gradient = 0.0, 0.0, 1.0;
         bar_h = 30.0, 24.0, 48.0; bar_w = 100.0, 40.0, 100.0; bar_gap = 0.0, 0.0, 20.0; bar_radius = 0.0, 0.0, 24.0;
         bar_font = 13.0, 11.0, 18.0; bar_icon = 15.0, 12.0, 22.0; tray_max = 8.0, 0.0, 16.0; toast_secs = 5.0, 2.0, 20.0;
         panel_alpha = 0.80, 0.0, 1.0; panel_radius = 0.0, 0.0, 32.0;
+        card_transparency = 0.97, 0.0, 1.0; control_transparency = 0.95, 0.0, 1.0;
         apps_alpha = 0.80, 0.0, 1.0; apps_radius = 0.0, 0.0, 40.0; apps_w = 760.0, 480.0, 1600.0; apps_h = 540.0, 360.0, 1200.0; apps_icon = 52.0, 32.0, 80.0;
         group_icon = 48.0, 32.0, 80.0; group_gap = 12.0, 0.0, 36.0; group_radius = 0.45, 0.0, 1.0; group_alpha = 0.82, 0.0, 1.0;
         switcher_w = 208.0, 140.0, 320.0; switcher_cols = 5.0, 2.0, 8.0; switcher_rows = 3.0, 1.0, 6.0; switcher_gap = 10.0, 4.0, 24.0; switcher_alpha = 0.80, 0.0, 1.0; switcher_radius = 0.0, 0.0, 32.0; switcher_delay = 180.0, 50.0, 500.0;
@@ -889,6 +891,29 @@ mod tests {
             assert_eq!(Config::lang_in(s), 0);
             assert_eq!(Config::parse(s).lang, 0);
         }
+    }
+    #[test]
+    fn bar_gradient_round_trip() {
+        let mut c = Config::parse("bar_style=3\nbar_alpha=0\nbar_ink=0\nbar_max=2\nbar_max_any=1\ncard_transparency=0.93\ncontrol_transparency=0.94\n");
+        assert_eq!(c.bar_gradient, 0.0);
+        let original = c.o;
+        *c.num("bar_gradient").unwrap().0 = 0.37;
+        let copy = Config::parse(&c.text());
+        assert_eq!(copy.o, Opts { bar_gradient: 0.37, ..original });
+        assert_eq!(Config::parse("bar_gradient=1.1").bar_gradient, 1.0);
+        assert_eq!(Config::parse("bar_gradient=-1").bar_gradient, 0.0);
+    }
+    #[test]
+    fn custom_transparency_round_trip() {
+        let mut c = Config::parse("tile=0\ngap=12\nmag_scale=1.15\nicon=48\npanel_alpha=1\n");
+        assert_eq!((c.card_transparency, c.control_transparency), (0.97, 0.95));
+        *c.num("card_transparency").unwrap().0 = 0.88;
+        *c.num("control_transparency").unwrap().0 = 0.85;
+        let copy = Config::parse(&c.text());
+        assert_eq!((copy.card_transparency, copy.control_transparency), (0.88, 0.85));
+        assert_eq!((copy.tile, copy.gap, copy.mag_scale, copy.icon, copy.panel_alpha), (false, 12.0, 1.15, 48.0, 1.0));
+        let clipped = Config::parse("card_transparency=-1\ncontrol_transparency=2\n");
+        assert_eq!((clipped.card_transparency, clipped.control_transparency), (0.0, 1.0));
     }
     #[test]
     fn retired_lens_does_not_change_material_or_neighboring_controls() {

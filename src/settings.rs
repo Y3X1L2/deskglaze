@@ -1001,9 +1001,12 @@ impl App {
                 assert!(!index.iter().any(|f| f.tab != 1 && f.name == name));
             }
             has(0, 3, t!("set.radius"));
+            has(0, 3, t!("set.layers.card"));
+            has(0, 3, t!("set.layers.control"));
             has(0, 4, t!("set.tile"));
             has(1, 1, t!("set.running"));
             has(2, 1, t!("set.islands"));
+            has(2, 1, t!("set.bar.gradient"));
             has(2, 4, t!("set.pinyin.icon"));
             has(NOTES, 1, t!("cal.add.caldav"));
             has(SWITCHER, 0, t!("set.hotkey.switcher"));
@@ -1906,6 +1909,8 @@ impl App {
             r.head(t!("set.bar.color"));
             r.pick(t!("set.material"), "bar_style", &[t!("set.same.dock"), t!("set.frost"), t!("set.liquid.short"), t!("set.clear"), t!("set.solid")]);
             if self.cfg.bar_style != 0 { r.slide(t!("set.tint"), "bar_alpha", pc); }
+            r.slide(t!("set.bar.gradient"), "bar_gradient", pc);
+            r.note(t!("set.bar.gradient.note"));
             r.pick(t!("set.ink"), "bar_ink", &[t!("set.auto"), t!("set.light"), t!("set.dark")]);
             r.pick(t!("set.bar.max"), "bar_max", &[t!("set.bar.max.same"), t!("set.bar.max.darker"), t!("set.bar.max.window"), t!("set.black")]);
             if self.cfg.bar_max != 0 { r.switch(t!("set.bar.max.any"), t!("set.bar.max.any.sub"), self.cfg.bar_max_any, Act::Toggle("bar_max_any")); }
@@ -2062,6 +2067,10 @@ impl App {
         r.note(t!("set.panels.note"));
         r.more(t!("set.panels"));
         r.more(t!("intro.panels"));
+        r.head(t!("set.layers.title"));
+        r.slide(t!("set.layers.card"), "card_transparency", pc);
+        r.slide(t!("set.layers.control"), "control_transparency", pc);
+        r.note(t!("set.layers.note"));
     }
 
     fn tab_apps(&self, r: &mut Rows) {

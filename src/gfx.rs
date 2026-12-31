@@ -258,6 +258,8 @@ pub struct Gfx {
     pub dry: std::cell::Cell<bool>,
     /// 正在画的面板的材质；255 表示跟随全局
     pub look: std::cell::Cell<u8>,
+    /// Only set inside control-center and plugin content, never on the glass or menus.
+    panel_layers: std::cell::Cell<Option<(f32, f32)>>,
     /// 正在画的窗口暂时没有玻璃（见 Surface::lift），底色要不透明
     flat: std::cell::Cell<bool>,
 }
@@ -300,7 +302,7 @@ impl Gfx {
             let has = |f: PCWSTR| all.as_ref().is_none_or(|c: &IDWriteFontCollection| { let (mut i, mut ok) = (0, Default::default()); c.FindFamilyName(f, &mut i, &mut ok).is_err() || ok.as_bool() });
             let or = |new: PCWSTR, old: PCWSTR| if has(new) { new } else { old };
             let fams = (or(w!("Segoe UI Variable Text"), w!("Segoe UI")), or(w!("Segoe Fluent Icons"), w!("Segoe MDL2 Assets")));
-            Ok(Gfx { fams, old_icons: !has(w!("Segoe Fluent Icons")), dw, rt, soft, gpu, d2d, kind, lost: Default::default(), fails: Default::default(), brush, p_text, p_bold, p_smooth, rmode: std::cell::Cell::new(1), fmts: Default::default(), widths: Default::default(), lines: Default::default(), clips: Default::default(), comp: None, acrylic: false, queue: None, dark: false, pal: 0, tones: None, accent: rgba(0x0A84FF, 1.0), edge: 1.0, shadow: 1.0, cast: (0.0, 1.0), finish: Default::default(), font: 0, style: 0, alpha: 0.55, blur: 1.0, ink: Default::default(), grads: Default::default(), origin: Default::default(), lens: Default::default(), bend: Default::default(), dry: std::cell::Cell::new(false), look: std::cell::Cell::new(255), flat: Default::default() })
+            Ok(Gfx { fams, old_icons: !has(w!("Segoe Fluent Icons")), dw, rt, soft, gpu, d2d, kind, lost: Default::default(), fails: Default::default(), brush, p_text, p_bold, p_smooth, rmode: std::cell::Cell::new(1), fmts: Default::default(), widths: Default::default(), lines: Default::default(), clips: Default::default(), comp: None, acrylic: false, queue: None, dark: false, pal: 0, tones: None, accent: rgba(0x0A84FF, 1.0), edge: 1.0, shadow: 1.0, cast: (0.0, 1.0), finish: Default::default(), font: 0, style: 0, alpha: 0.55, blur: 1.0, ink: Default::default(), grads: Default::default(), origin: Default::default(), lens: Default::default(), bend: Default::default(), dry: std::cell::Cell::new(false), look: std::cell::Cell::new(255), panel_layers: Default::default(), flat: Default::default() })
         }
     }
 
@@ -374,14 +376,26 @@ impl Gfx {
         let low = |d: f32, l: f32| self.alpha.max(if self.dark { d } else { l });
         match self.style { LIQUID => (LIQUID, low(0.26, 0.48)), SOLID => (SOLID, self.alpha), CLEAR => (CLEAR, low(0.42, 0.55)), _ => (FROST, low(0.45, 0.58)) }
     }
+    pub fn with_panel_layers<T>(&self, opts: &crate::config::Opts, draw: impl FnOnce() -> T) -> T {
+        let old = self.panel_layers.replace(Some((1.0 - opts.card_transparency, 1.0 - opts.control_transparency)));
+        let result = draw();
+        self.panel_layers.set(old);
+        result
+    }
     fn now(&self) -> u8 { match self.look.get() { 255 => self.style, k => k } }
     /// 面板里的卡片：液态、透明材质下更薄，让背景透得出来
     pub fn card(&self) -> C {
+        if let Some((alpha, _)) = self.panel_layers.get() { return rgba(0xFFFFFF, alpha); }
         let thin = matches!(self.now(), crate::config::LIQUID | crate::config::CLEAR);
         if self.dark { rgba(0xFFFFFF, if thin { 0.12 } else { 0.10 }) } else { rgba(0xFFFFFF, if thin { 0.36 } else { 0.55 }) }
     }
     /// 控件凹槽：滑轨、分段、输入框
-    pub fn track(&self) -> C { if self.lit() { rgba(0xFFFFFF, 0.15) } else { rgba(0x000000, 0.085) } }
+    pub fn track(&self) -> C {
+        if let Some((_, alpha)) = self.panel_layers.get() {
+            return rgba(if self.lit() { 0xFFFFFF } else { 0x000000 }, alpha);
+        }
+        if self.lit() { rgba(0xFFFFFF, 0.15) } else { rgba(0x000000, 0.085) }
+    }
     /// 白色滑块
     pub fn knob(&self, r: R) {
         let rad = r.h / 2.0;
@@ -2882,6 +2896,28 @@ mod tests {
         assert!(w_base > 0.0);
         assert!(w_space > w_base, "尾随空格宽度应计入，保证输入框光标对齐");
         assert!(g.width("24px 大字标题", 24.0, true) > 0.0);
+    }
+
+    #[test]
+    fn custom_transparency_scoped_rendering() {
+        let mut g = Gfx::new(0).expect("gfx");
+        g.dark = true;
+        g.style = crate::config::LIQUID;
+        let mut o = crate::config::Opts::default();
+        let base = g.panel();
+        let check = |a: f32, b: f32| {
+            assert!((g.card().a - a).abs() < 0.00001);
+            assert!((g.track().a - b).abs() < 0.00001);
+            assert_eq!(g.panel(), base);
+        };
+        check(0.12, 0.15);
+        g.with_panel_layers(&o, || check(0.03, 0.05));
+        o.card_transparency = 1.0;
+        o.control_transparency = 0.85;
+        g.with_panel_layers(&o, || check(0.0, 0.15));
+        o.control_transparency = 1.0;
+        g.with_panel_layers(&o, || check(0.0, 0.0));
+        check(0.12, 0.15);
     }
 
     #[test]
